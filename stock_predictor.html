@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Price Predictor</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f3; color: #1a1a18; min-height: 100vh; padding: 2rem; }
+  h1 { font-size: 22px; font-weight: 500; margin-bottom: 0.25rem; }
+  .subtitle { font-size: 14px; color: #888780; margin-bottom: 1.5rem; }
+  .container { max-width: 860px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 12px; border: 0.5px solid rgba(0,0,0,0.12); padding: 1.5rem; margin-bottom: 1rem; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
+  .ctrl-card { background: #f1efe8; border-radius: 8px; padding: 12px 14px; }
+  .ctrl-label { font-size: 12px; color: #888780; margin-bottom: 6px; }
+  .ctrl-val { font-size: 18px; font-weight: 500; color: #1a1a18; }
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 1rem 0; }
+  .metric { background: #f1efe8; border-radius: 8px; padding: 10px 12px; text-align: center; }
+  .metric-label { font-size: 11px; color: #888780; margin-bottom: 4px; }
+  .metric-val { font-size: 16px; font-weight: 500; }
+  .metric-val.pos { color: #1D9E75; }
+  .metric-val.neg { color: #E24B4A; }
+  .metric-val.neu { color: #1a1a18; }
+  .stock-tabs { display: flex; gap: 6px; margin-bottom: 1rem; flex-wrap: wrap; }
+  .tab { padding: 5px 14px; border: 0.5px solid rgba(0,0,0,0.15); border-radius: 8px; font-size: 13px; cursor: pointer; background: transparent; color: #888780; }
+  .tab.active { background: #e6f1fb; color: #185FA5; border-color: transparent; font-weight: 500; }
+  .tab:hover:not(.active) { background: #f1efe8; }
+  .section-title { font-size: 12px; font-weight: 500; color: #888780; margin: 1.2rem 0 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .forecast-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 0.5rem; }
+  .forecast-table th { text-align: left; padding: 6px 8px; color: #888780; font-weight: 400; border-bottom: 0.5px solid rgba(0,0,0,0.1); font-size: 12px; }
+  .forecast-table td { padding: 6px 8px; border-bottom: 0.5px solid rgba(0,0,0,0.07); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: #888780; margin-bottom: 8px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 18px; height: 3px; border-radius: 2px; }
+  input[type=range] { width: 100%; accent-color: #378ADD; cursor: pointer; margin-top: 4px; }
+  select { width: 100%; margin-top: 6px; font-size: 13px; padding: 5px 8px; border: 0.5px solid rgba(0,0,0,0.15); border-radius: 6px; background: #fff; cursor: pointer; color: #1a1a18; }
+  .disclaimer { font-size: 12px; color: #888780; background: #f1efe8; border-radius: 8px; padding: 10px 14px; margin-top: 1rem; line-height: 1.6; }
+  @media (max-width: 600px) {
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    body { padding: 1rem; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Stock Price Predictor</h1>
+  <p class="subtitle">Historical data modeling with regression-based forecasting</p>
+
+  <div class="card">
+    <div class="stock-tabs" id="stockTabs">
+      <button class="tab active" onclick="selectStock('AAPL')">AAPL</button>
+      <button class="tab" onclick="selectStock('MSFT')">MSFT</button>
+      <button class="tab" onclick="selectStock('GOOGL')">GOOGL</button>
+      <button class="tab" onclick="selectStock('TSLA')">TSLA</button>
+      <button class="tab" onclick="selectStock('AMZN')">AMZN</button>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-card">
+        <div class="ctrl-label">History window (days)</div>
+        <input type="range" min="30" max="365" value="180" id="histDays" step="1" oninput="updateCtrl('histDays','histVal'); runModel()">
+        <div class="ctrl-val" id="histVal">180</div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-label">Forecast horizon (days)</div>
+        <input type="range" min="5" max="90" value="30" id="forecastDays" step="1" oninput="updateCtrl('forecastDays','forecastVal'); runModel()">
+        <div class="ctrl-val" id="forecastVal">30</div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-label">Model</div>
+        <select id="modelType" onchange="runModel()">
+          <option value="linear">Linear regression</option>
+          <option value="poly2">Polynomial (deg 2)</option>
+          <option value="poly3">Polynomial (deg 3)</option>
+          <option value="ma">Moving average</option>
+        </select>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-label">Volatility (σ multiplier)</div>
+        <input type="range" min="0" max="3" value="1" step="0.1" id="volSlider" oninput="updateCtrl2('volSlider','volVal'); runModel()">
+        <div class="ctrl-val" id="volVal">1.0×</div>
+      </div>
+    </div>
+
+    <div class="metrics" id="metricsGrid"></div>
+
+    <div class="legend">
+      <span class="legend-item"><span class="legend-dot" style="background:#378ADD"></span>Historical price</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#1D9E75; border-top: 2px dashed #1D9E75; height:0"></span>Forecast</span>
+      <span class="legend-item"><span class="legend-dot" style="background:rgba(29,158,117,0.25); height:10px; border-radius:2px; width:18px"></span>90% confidence interval</span>
+    </div>
+
+    <div style="position:relative; width:100%; height:300px;">
+      <canvas id="stockChart"></canvas>
+    </div>
+
+    <div class="section-title">Forecast table</div>
+    <table class="forecast-table">
+      <thead><tr><th>Day</th><th>Date</th><th>Predicted price</th><th>Change vs today</th><th>±Confidence</th></tr></thead>
+      <tbody id="forecastBody"></tbody>
+    </table>
+
+    <div class="disclaimer">
+      ⚠ This tool uses <strong>simulated data</strong> generated via geometric Brownian motion for demonstration purposes only.
+      Real stock prediction requires live market feeds, fundamental analysis, and should never be used as financial advice.
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const STOCKS = {
+  AAPL:  { base: 178, vol: 2.1, trend: 0.08 },
+  MSFT:  { base: 415, vol: 3.5, trend: 0.12 },
+  GOOGL: { base: 175, vol: 2.8, trend: 0.07 },
+  TSLA:  { base: 248, vol: 7.2, trend: -0.05 },
+  AMZN:  { base: 192, vol: 3.1, trend: 0.10 },
+};
+
+let currentStock = 'AAPL';
+let chartInstance = null;
+let seed = 42;
+
+function rng() {
+  seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+  return (seed >>> 0) / 4294967296;
+}
+function randn() {
+  return Math.sqrt(-2 * Math.log(Math.max(rng(), 1e-10))) * Math.cos(2 * Math.PI * rng());
+}
+
+function generateHistory(ticker, days) {
+  seed = ticker.split('').reduce((a, c) => a + c.charCodeAt(0), 0) * 137;
+  const s = STOCKS[ticker];
+  const prices = [s.base];
+  for (let i = 1; i < days; i++) {
+    const change = s.trend / 252 + s.vol * randn() / Math.sqrt(252);
+    prices.push(Math.max(prices[i-1] * (1 + change), 1));
+  }
+  return prices;
+}
+
+function linReg(xs, ys) {
+  const n = xs.length;
+  const sx = xs.reduce((a,v)=>a+v,0), sy = ys.reduce((a,v)=>a+v,0);
+  const sxy = xs.reduce((a,v,i)=>a+v*ys[i],0), sxx = xs.reduce((a,v)=>a+v*v,0);
+  const m = (n*sxy - sx*sy) / (n*sxx - sx*sx);
+  const b = (sy - m*sx) / n;
+  return x => m*x + b;
+}
+
+function polyFit(xs, ys, deg) {
+  const n = xs.length;
+  const A = [], B = [];
+  for (let i = 0; i < n; i++) {
+    const row = [];
+    for (let d = 0; d <= deg; d++) row.push(Math.pow(xs[i], d));
+    A.push(row); B.push(ys[i]);
+  }
+  const coeffs = gaussianElim(A, B, deg+1);
+  return x => coeffs.reduce((s, c, d) => s + c * Math.pow(x, d), 0);
+}
+
+function gaussianElim(A, b, n) {
+  const M = A.map((r, i) => [...r, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let maxRow = col;
+    for (let row = col+1; row < n; row++) if (Math.abs(M[row][col]) > Math.abs(M[maxRow][col])) maxRow = row;
+    [M[col], M[maxRow]] = [M[maxRow], M[col]];
+    for (let row = col+1; row < n; row++) {
+      const factor = M[row][col] / M[col][col];
+      for (let j = col; j <= n; j++) M[row][j] -= factor * M[col][j];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for (let i = n-1; i >= 0; i--) {
+    x[i] = M[i][n];
+    for (let j = i+1; j < n; j++) x[i] -= M[i][j] * x[j];
+    x[i] /= M[i][i];
+  }
+  return x;
+}
+
+function movingAvg(prices, window=20) {
+  const avg = prices.slice(-window).reduce((a,v)=>a+v,0) / Math.min(window, prices.length);
+  return () => avg;
+}
+
+function calcR2(actual, predicted) {
+  const mean = actual.reduce((a,v)=>a+v,0)/actual.length;
+  const ssTot = actual.reduce((a,v)=>a+Math.pow(v-mean,2),0);
+  const ssRes = actual.reduce((a,v,i)=>a+Math.pow(v-predicted[i],2),0);
+  return Math.max(0, 1 - ssRes/ssTot);
+}
+
+function updateCtrl(id, valId) {
+  document.getElementById(valId).textContent = document.getElementById(id).value;
+}
+function updateCtrl2(id, valId) {
+  document.getElementById(valId).textContent = parseFloat(document.getElementById(id).value).toFixed(1) + '×';
+}
+
+function selectStock(ticker) {
+  currentStock = ticker;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.textContent === ticker));
+  runModel();
+}
+
+function runModel() {
+  const histDays = parseInt(document.getElementById('histDays').value);
+  const forecastDays = parseInt(document.getElementById('forecastDays').value);
+  const modelType = document.getElementById('modelType').value;
+  const vol = parseFloat(document.getElementById('volSlider').value);
+
+  const prices = generateHistory(currentStock, histDays);
+  const xs = prices.map((_, i) => i);
+
+  let fitFn;
+  if (modelType === 'linear') fitFn = linReg(xs, prices);
+  else if (modelType === 'poly2') fitFn = polyFit(xs, prices, 2);
+  else if (modelType === 'poly3') fitFn = polyFit(xs, prices, 3);
+  else fitFn = movingAvg(prices);
+
+  const fitted = xs.map(x => fitFn(x));
+  const r2 = calcR2(prices, fitted);
+  const residuals = prices.map((p, i) => p - fitted[i]);
+  const residStd = Math.sqrt(residuals.reduce((a,v)=>a+v*v,0)/residuals.length) * vol;
+
+  seed = 99991;
+  const forecastPrices = [], forecastUpper = [], forecastLower = [];
+  for (let i = 0; i < forecastDays; i++) {
+    const x = histDays + i;
+    const base = fitFn(x);
+    const noise = residStd * randn() * Math.sqrt((i+1)/histDays);
+    forecastPrices.push(base + noise);
+    const ci = 1.645 * residStd * Math.sqrt((i+1)/histDays);
+    forecastUpper.push(base + ci);
+    forecastLower.push(base - ci);
+  }
+
+  const lastPrice = prices[prices.length - 1];
+  const finalForecast = forecastPrices[forecastPrices.length - 1];
+  const pctChange = ((finalForecast - lastPrice) / lastPrice) * 100;
+
+  document.getElementById('metricsGrid').innerHTML = `
+    <div class="metric"><div class="metric-label">Current price</div><div class="metric-val neu">$${lastPrice.toFixed(2)}</div></div>
+    <div class="metric"><div class="metric-label">${forecastDays}-day target</div><div class="metric-val ${pctChange>=0?'pos':'neg'}">$${finalForecast.toFixed(2)}</div></div>
+    <div class="metric"><div class="metric-label">Expected return</div><div class="metric-val ${pctChange>=0?'pos':'neg'}">${pctChange>=0?'+':''}${pctChange.toFixed(1)}%</div></div>
+    <div class="metric"><div class="metric-label">R² score</div><div class="metric-val neu">${r2.toFixed(3)}</div></div>
+  `;
+
+  const today = new Date();
+  const dateLabels = [];
+  for (let i = 0; i < histDays; i++) {
+    const d = new Date(today); d.setDate(d.getDate() - (histDays - i));
+    dateLabels.push(d.toLocaleDateString('en-US',{month:'short',day:'numeric'}));
+  }
+  for (let i = 0; i < forecastDays; i++) {
+    const d = new Date(today); d.setDate(d.getDate() + i + 1);
+    dateLabels.push(d.toLocaleDateString('en-US',{month:'short',day:'numeric'}));
+  }
+
+  const allPrices = [...prices, ...new Array(forecastDays).fill(null)];
+  const allForecast = [...new Array(histDays).fill(null), ...forecastPrices];
+  const allUpper = [...new Array(histDays).fill(null), ...forecastUpper];
+  const allLower = [...new Array(histDays).fill(null), ...forecastLower];
+
+  const ctx = document.getElementById('stockChart').getContext('2d');
+  if (chartInstance) chartInstance.destroy();
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: dateLabels,
+      datasets: [
+        { label: currentStock + ' price', data: allPrices, borderColor: '#378ADD', borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false },
+        { label: 'Forecast', data: allForecast, borderColor: '#1D9E75', borderWidth: 2, borderDash: [5,3], pointRadius: 0, tension: 0.3, fill: false },
+        { label: 'Upper CI', data: allUpper, borderColor: 'rgba(29,158,117,0.2)', borderWidth: 0, pointRadius: 0, fill: '+1', backgroundColor: 'rgba(29,158,117,0.10)' },
+        { label: 'Lower CI', data: allLower, borderColor: 'rgba(29,158,117,0.2)', borderWidth: 0, pointRadius: 0, fill: false },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ctx.raw != null ? `${ctx.dataset.label}: $${parseFloat(ctx.raw).toFixed(2)}` : null, filter: item => item.raw != null } }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, color: '#888780', font: { size: 11 } }, grid: { color: 'rgba(136,128,120,0.12)' }, border: { display: false } },
+        y: { ticks: { callback: v => '$' + v.toFixed(0), color: '#888780', font: { size: 11 } }, grid: { color: 'rgba(136,128,120,0.12)' }, border: { display: false } }
+      }
+    }
+  });
+
+  const tbody = document.getElementById('forecastBody');
+  const rows = [4,9,14,19,29].filter(i => i < forecastDays);
+  if (!rows.includes(forecastDays - 1)) rows.push(forecastDays - 1);
+  tbody.innerHTML = rows.map(i => {
+    const d = new Date(today); d.setDate(d.getDate() + i + 1);
+    const p = forecastPrices[i];
+    const chg = ((p - lastPrice) / lastPrice) * 100;
+    const ci = (forecastUpper[i] - forecastLower[i]) / 2;
+    return `<tr>
+      <td>${i+1}</td>
+      <td>${d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</td>
+      <td style="font-weight:500">$${p.toFixed(2)}</td>
+      <td style="color:${chg>=0?'#1D9E75':'#E24B4A'}">${chg>=0?'+':''}${chg.toFixed(1)}%</td>
+      <td>±$${ci.toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+}
+
+runModel();
+</script>
+</body>
+</html>
